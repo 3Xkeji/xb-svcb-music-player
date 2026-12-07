@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>音乐播放器</title>
+<style>
+  :root {
+    --bg: #070a12;
+    --panel: rgba(255, 255, 255, .05);
+    --panel-2: rgba(255, 255, 255, .08);
+    --line: rgba(255, 255, 255, .10);
+    --text: #eef4ff;
+    --muted: #93a2bd;
+    --accent: #7ae8d1;
+    --accent-ink: #041615;
+    --danger: #ff8a9b;
+    --radius: 18px;
+    color-scheme: dark;
+    font-family: Inter, "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    color: var(--text);
+    background:
+      radial-gradient(1200px 640px at 8% -12%, rgba(122, 232, 209, .16), transparent 60%),
+      radial-gradient(980px 560px at 96% 2%, rgba(141, 184, 255, .14), transparent 62%),
+      radial-gradient(900px 520px at 50% 108%, rgba(251, 114, 153, .07), transparent 62%),
+      var(--bg);
+    font-size: 14px; line-height: 1.55;
+  }
+  .wrap { width: min(1180px, 100%); margin: 0 auto; padding: 22px 24px 120px; }
+
+  .top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 18px; border: 1px solid var(--line); border-radius: 20px; background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.015)); backdrop-filter: blur(14px); }
+  .logo { display: flex; align-items: center; gap: 12px; }
+  .logo-mark { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 20px; background: linear-gradient(135deg, var(--accent), #8db8ff); color: var(--accent-ink); box-shadow: 0 10px 26px rgba(122,232,209,.28); }
+  .logo h1 { margin: 0; font-size: 19px; background: linear-gradient(100deg, var(--text), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .logo p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  .top-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge { padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .badge.is-host { color: var(--accent); border-color: rgba(122,232,209,.45); }
+  button {
+    border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text);
+    font: inherit; font-weight: 600; padding: 8px 14px; cursor: pointer;
+    transition: transform .12s ease, border-color .14s ease, box-shadow .14s ease;
+  }
+  button:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--accent); box-shadow: 0 8px 20px rgba(0,0,0,.24); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.primary { background: linear-gradient(135deg, var(--accent), #9df3e3); border-color: transparent; color: var(--accent-ink); box-shadow: 0 10px 24px rgba(122,232,209,.26); }
+  select, input[type="text"] {
+    border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.28);
+    color: var(--text); font: inherit; padding: 7px 11px; outline: none;
+  }
+  select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(122,232,209,.14); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 18px; margin-top: 18px; }
+  .card { border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02)); box-shadow: 0 18px 44px rgba(0,0,0,.36); padding: 16px; min-width: 0; }
+
+  /* 封面 + 信息 */
+  .now { display: grid; gap: 14px; }
+  .cover-wrap { position: relative; aspect-ratio: 1 / 1; border-radius: 16px; overflow: hidden; background: radial-gradient(circle at 30% 20%, rgba(122,232,209,.16), rgba(0,0,0,.5)); display: grid; place-items: center; }
+  .cover-wrap img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s ease; }
+  .cover-wrap img.is-loaded { opacity: 1; }
+  .cover-ph { color: rgba(255,255,255,.32); font-size: 46px; }
+  .cover-actions { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 8px; justify-content: center; opacity: 0; transition: opacity .16s ease; }
+  .cover-wrap:hover .cover-actions { opacity: 1; }
+  .cover-actions button { padding: 5px 10px; font-size: 12px; background: rgba(8,12,22,.82); }
+  .song-title { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .song-meta { color: var(--muted); font-size: 12px; }
+
+  /* 播放控制 */
+  .controls { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 4px; }
+  .controls button { min-width: 42px; min-height: 40px; padding: 0 12px; }
+  .controls button.big { min-width: 54px; min-height: 48px; font-size: 17px; }
+  .seek { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .seek input[type="range"] { flex: 1 1 auto; accent-color: var(--accent); }
+  .time { color: var(--muted); font: 12px/1 ui-monospace, Consolas, monospace; white-space: nowrap; }
+  .opts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; color: var(--muted); font-size: 12px; }
+
+  /* 播放列表 */
+  .list-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .list-head h2 { margin: 0; font-size: 14px; }
+  .list-head .count { color: var(--muted); font-size: 12px; }
+  .list-head .grow { margin-left: auto; display: flex; gap: 8px; }
+  .list { max-height: 62vh; overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: rgba(0,0,0,.2); }
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; border-bottom: 1px solid rgba(255,255,255,.05); background: transparent; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+  .row:hover { background: rgba(255,255,255,.06); }
+  .row.is-active { background: rgba(122,232,209,.12); }
+  .row .idx { width: 26px; color: var(--muted); font: 12px/1 ui-monospace, Consolas, monospace; }
+  .row .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .dur { color: var(--muted); font: 12px/1 ui-monospace, Consolas, monospace; }
+  .row .resume-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .empty { padding: 30px 12px; text-align: center; color: var(--muted); }
+
+  /* 弹层 */
+  dialog { border: 0; padding: 0; background: transparent; color: var(--text); width: min(760px, 94vw); }
+  dialog::backdrop { background: rgba(2,4,10,.78); backdrop-filter: blur(4px); }
+  .dlg { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 18px; background: #0a0e18; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .dlg-head h3 { margin: 0; font-size: 15px; }
+  .dlg-path { display: flex; gap: 8px; }
+  .dlg-path input { flex: 1 1 auto; }
+  .drives { display: flex; flex-wrap: wrap; gap: 6px; }
+  .drives button { padding: 4px 10px; font-size: 12px; }
+  .browser { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.24); }
+  .browser .row.is-dir { font-weight: 600; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .dlg-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  .toast-stack { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
+  .toast { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(12,16,26,.96); font-size: 13px; max-width: 380px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+  .toast.is-error { border-color: rgba(255,120,140,.6); color: #ffb9c8; }
+  .footer { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; text-align: center; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .wrap { padding: 14px 14px 110px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo">
+      <div class="logo-mark">♪</div>
+      <div>
+        <h1 id="pageTitle">音乐播放器</h1>
+        <p id="pageDesc">播放列表 · 断点续播 · 修改封面</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="badge" id="hostBadge">…</span>
+      <button id="folderBtn" type="button" class="primary">选择文件夹</button>
+      <button id="filesBtn" type="button">添加文件</button>
+      <select id="langSelect" aria-label="Language">
+        <option value="zh">中文</option>
+        <option value="en">English</option>
+        <option value="ja">日本語</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <div class="now">
+        <div class="cover-wrap" id="coverWrap">
+          <div class="cover-ph" id="coverPh">♪</div>
+          <img id="coverImg" alt="">
+          <div class="cover-actions">
+            <button id="coverBtn" type="button">换封面</button>
+          </div>
+        </div>
+        <div>
+          <h2 class="song-title" id="songTitle">—</h2>
+          <div class="song-meta" id="songMeta"></div>
+        </div>
+        <div class="controls">
+          <button id="prevBtn" type="button" title="上一首">⏮</button>
+          <button id="playBtn" type="button" class="primary big" title="播放/暂停">▶</button>
+          <button id="nextBtn" type="button" title="下一首">⏭</button>
+        </div>
+        <div class="seek">
+          <span class="time" id="curTime">0:00</span>
+          <input id="seekBar" type="range" min="0" max="1000" value="0" step="1">
+          <span class="time" id="totalTime">0:00</span>
+        </div>
+        <div class="opts">
+          <label><input id="repeatChk" type="checkbox"> 循环</label>
+          <label><input id="shuffleChk" type="checkbox"> 随机</label>
+          <label>倍速
+            <select id="speedSel">
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+          </label>
+          <button id="resumeBtn" type="button" title="从上次位置继续">继续上次</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="list-head">
+        <h2 id="listTitle">播放列表</h2>
+        <span class="count" id="listCount"></span>
+        <div class="grow">
+          <button id="clearBtn" type="button">清空</button>
+        </div>
+      </div>
+      <div class="list" id="listBox"></div>
+    </section>
+  </main>
+
+  <footer class="footer" id="footer"></footer>
+</div>
+
+<audio id="audio" preload="metadata"></audio>
+
+<dialog id="browseDialog">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h3 id="browseTitle">选择文件夹</h3>
+      <button id="browseClose" type="button">×</button>
+    </div>
+    <div class="dlg-path">
+      <button id="browseUp" type="button">↑</button>
+      <input id="browsePath" type="text" spellcheck="false">
+      <button id="browseGo" type="button">↵</button>
+    </div>
+    <div class="drives" id="browseDrives"></div>
+    <div class="browser" id="browseList"></div>
+    <div class="hint" id="browseHint"></div>
+    <div class="dlg-actions">
+      <button id="browseCancel" type="button">取消</button>
+      <button id="browsePick" type="button" class="primary">使用这个文件夹</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast-stack" id="toastStack"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = function (id) { return document.getElementById(id); };
+  const dom = {
+    pageTitle: $('pageTitle'),
+    pageDesc: $('pageDesc'),
+    hostBadge: $('hostBadge'),
+    folderBtn: $('folderBtn'),
+    filesBtn: $('filesBtn'),
+    lang: $('langSelect'),
+    coverWrap: $('coverWrap'),
+    coverPh: $('coverPh'),
+    coverImg: $('coverImg'),
+    coverBtn: $('coverBtn'),
+    songTitle: $('songTitle'),
+    songMeta: $('songMeta'),
+    prevBtn: $('prevBtn'),
+    playBtn: $('playBtn'),
+    nextBtn: $('nextBtn'),
+    curTime: $('curTime'),
+    totalTime: $('totalTime'),
+    seekBar: $('seekBar'),
+    repeatChk: $('repeatChk'),
+    shuffleChk: $('shuffleChk'),
+    speedSel: $('speedSel'),
+    resumeBtn: $('resumeBtn'),
+    listTitle: $('listTitle'),
+    listCount: $('listCount'),
+    listBox: $('listBox'),
+    clearBtn: $('clearBtn'),
+    footer: $('footer'),
+    audio: $('audio'),
+    dialog: $('browseDialog'),
+    browseTitle: $('browseTitle'),
+    browsePath: $('browsePath'),
+    browseUp: $('browseUp'),
+    browseGo: $('browseGo'),
+    browseDrives: $('browseDrives'),
+    browseList: $('browseList'),
+    browseHint: $('browseHint'),
+    browseClose: $('browseClose'),
+    browseCancel: $('browseCancel'),
+    browsePick: $('browsePick'),
+    toastStack: $('toastStack')
+  };
+
+  const LANGS = ['zh', 'en', 'ja'];
+  const state = {
+    hosted: false,
+    preview: false,
+    lang: 'zh',
+    labels: null,
+    songs: [],
+    index: -1,
+    folder: '',
+    resume: null,
+    browse: { mode: 'dir', path: '', entries: [], drives: [], selected: '' },
+    saveTimer: 0,
+    seekDragging: false
+  };
+
+  function host() { return window.XBSVCB || null; }
+  function t(key, fallback) {
+    const table = (state.labels && state.labels.strings) || {};
+    const value = table[key];
+    return typeof value === 'string' && value ? value : (fallback || key);
+  }
+
+  function toast(message, type) {
+    const node = document.createElement('div');
+    node.className = 'toast' + (type === 'error' ? ' is-error' : '');
+    node.textContent = String(message || '');
+    dom.toastStack.appendChild(node);
+    window.setTimeout(function () {
+      node.style.opacity = '0';
+      node.style.transition = 'opacity .2s ease';
+      window.setTimeout(function () { node.remove(); }, 220);
+    }, type === 'error' ? 5200 : 2600);
+  }
+
+  function fmt(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  async function callAction(action, values) {
+    if (!state.hosted || state.preview) throw new Error('preview');
+    return host().runAction(action, Object.assign({}, values || {}, { lang: state.lang }));
+  }
+
+  /* ==================== 列表 ==================== */
+  function renderList() {
+    dom.listTitle.textContent = t('playlist', '播放列表');
+    dom.listCount.textContent = state.songs.length
+      ? state.songs.length + ' ' + t('songs', '首') + (state.folder ? ' · ' + state.folder : '')
+      : '';
+    dom.listBox.innerHTML = '';
+    if (!state.songs.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = t('empty', '还没有歌曲');
+      dom.listBox.appendChild(empty);
+      return;
+    }
+    state.songs.forEach(function (song, index) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'row' + (index === state.index ? ' is-active' : '');
+      const idx = document.createElement('span');
+      idx.className = 'idx';
+      idx.textContent = String(index + 1).padStart(2, '0');
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = song.title || song.name || '';
+      name.title = song.path || '';
+      const dur = document.createElement('span');
+      dur.className = 'dur';
+      dur.textContent = fmt(song.duration);
+      row.appendChild(idx);
+      row.appendChild(name);
+      if (state.resume && state.resume.path === song.path) {
+        const dot = document.createElement('span');
+        dot.className = 'resume-dot';
+        dot.title = t('resume', '继续上次');
+        row.appendChild(dot);
+      }
+      row.appendChild(dur);
+      row.addEventListener('click', function () { void playIndex(index); });
+      dom.listBox.appendChild(row);
+    });
+  }
+
+  /* ==================== 播放 ==================== */
+  async function loadCover(path) {
+    dom.coverImg.classList.remove('is-loaded');
+    dom.coverImg.removeAttribute('src');
+    dom.coverPh.style.display = '';
+    if (!path) return;
+    try {
+      const data = await callAction('cover_get', { path: path });
+      if (data && data.url) {
+        dom.coverImg.onload = function () { dom.coverImg.classList.add('is-loaded'); dom.coverPh.style.display = 'none'; };
+        dom.coverImg.onerror = function () { dom.coverPh.style.display = ''; };
+        dom.coverImg.src = String(data.url);
+      }
+    } catch (error) { /* 没封面不影响播放 */ }
+  }
+
+  async function playIndex(index, startAt) {
+    if (index < 0 || index >= state.songs.length) return;
+    const song = state.songs[index];
+    state.index = index;
+    renderList();
+    dom.songTitle.textContent = song.title || song.name || '';
+    dom.songMeta.textContent = (song.duration ? fmt(song.duration) : '') + (state.folder ? ' · ' + state.folder : '');
+    dom.coverBtn.disabled = false;
+    try {
+      const info = await callAction('song', { path: song.path });
+      dom.audio.src = String(info.media || song.media || '');
+    } catch (error) {
+      toast(error && error.message ? String(error.message) : String(error), 'error');
+      return;
+    }
+    void loadCover(song.path);
+
+    let resumeAt = Number(startAt) || 0;
+    if (!resumeAt) {
+      try {
+        const saved = await callAction('progress', { path: song.path });
+        resumeAt = Number(saved && saved.seconds) || 0;
+      } catch (error) { resumeAt = 0; }
+    }
+    if (resumeAt > 3) {
+      const apply = function () {
+        if (!dom.audio.duration || resumeAt >= dom.audio.duration - 2) return;
+        dom.audio.currentTime = resumeAt;
+        toast(t('resumed', '已从上次位置继续') + ' ' + fmt(resumeAt), 'info');
+      };
+      if (dom.audio.readyState >= 1) apply();
+      else dom.audio.addEventListener('loadedmetadata', apply, { once: true });
+    }
+    try {
+      await dom.audio.play();
+    } catch (error) {
+      /* 自动播放被拦，等用户点播放 */
+    }
+    updatePlayButton();
+    startSaver();
+  }
+
+  function currentSong() {
+    return state.songs[state.index] || null;
+  }
+
+  function updatePlayButton() {
+    const playing = !dom.audio.paused && !dom.audio.ended;
+    dom.playBtn.textContent = playing ? '⏸' : '▶';
+    dom.playBtn.title = playing ? t('pause', '暂停') : t('play', '播放');
+  }
+
+  function startSaver() {
+    window.clearInterval(state.saveTimer);
+    state.saveTimer = window.setInterval(function () {
+      const song = currentSong();
+      if (!song) return;
+      const seconds = Number(dom.audio.currentTime) || 0;
+      if (seconds < 3) return;
+      try {
+        const promise = callAction('progress', { path: song.path, seconds: seconds });
+        if (promise && typeof promise.catch === 'function') promise.catch(function () {});
+      } catch (error) { /* ignore */ }
+    }, 5000);
+  }
+
+  async function persistPlaylist() {
+    try {
+      await callAction('playlist', {
+        op: 'save',
+        folder: state.folder,
+        songs: state.songs,
+        last: currentSong() ? currentSong().path : ''
+      });
+    } catch (error) { /* ignore */ }
+  }
+
+  /* ==================== 浏览 ==================== */
+  function openBrowser(mode) {
+    if (!state.hosted || state.preview) {
+      toast(t('loading', '预览模式'), 'error');
+      return;
+    }
+    state.browse.mode = mode === 'image' ? 'image' : 'dir';
+    state.browse.selected = '';
+    dom.browseTitle.textContent = state.browse.mode === 'image' ? t('changeCover', '换封面') : t('browse', '选择文件夹');
+    dom.browsePick.textContent = state.browse.mode === 'image' ? t('saveCover', '使用这张图片') : t('browse', '使用这个文件夹');
+    dom.browseHint.textContent = '';
+    if (typeof dom.dialog.showModal === 'function' && !dom.dialog.open) dom.dialog.showModal();
+    void loadDir(state.browse.path || '');
+  }
+
+  function closeBrowser() {
+    if (dom.dialog.open) dom.dialog.close();
+  }
+
+  async function loadDir(path) {
+    dom.browseHint.textContent = t('loading', '正在读取…');
+    try {
+      const data = await callAction('browse', { path: path || '', mode: state.browse.mode });
+      state.browse.path = String(data.path || '');
+      state.browse.entries = Array.isArray(data.entries) ? data.entries : [];
+      state.browse.drives = Array.isArray(data.drives) ? data.drives : [];
+      state.browse.selected = '';
+      dom.browsePath.value = state.browse.path;
+      dom.browseHint.textContent = data.error ? String(data.error) : '';
+      renderBrowser();
+    } catch (error) {
+      dom.browseHint.textContent = error && error.message ? String(error.message) : String(error);
+    }
+  }
+
+  function renderBrowser() {
+    dom.browseDrives.innerHTML = '';
+    state.browse.drives.forEach(function (drive) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = String(drive.label || drive.path);
+      button.addEventListener('click', function () { void loadDir(drive.path); });
+      dom.browseDrives.appendChild(button);
+    });
+
+    dom.browseList.innerHTML = '';
+    const entries = state.browse.entries.slice().sort(function (a, b) {
+      if (Boolean(a.dir) !== Boolean(b.dir)) return a.dir ? -1 : 1;
+      return String(a.name).localeCompare(String(b.name));
+    });
+    if (!entries.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = t('empty', '空文件夹');
+      dom.browseList.appendChild(empty);
+      return;
+    }
+    entries.forEach(function (entry) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'row' + (entry.dir ? ' is-dir' : '');
+      if (entry.path === state.browse.selected) row.classList.add('is-active');
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = String(entry.name || entry.path);
+      row.appendChild(name);
+      row.addEventListener('click', function () {
+        if (entry.dir && state.browse.mode === 'dir') {
+          state.browse.selected = entry.path;
+          dom.browseHint.textContent = String(entry.path);
+          renderBrowser();
+          return;
+        }
+        if (entry.dir) {
+          void loadDir(entry.path);
+          return;
+        }
+        state.browse.selected = entry.path;
+        dom.browseHint.textContent = String(entry.path);
+        renderBrowser();
+      });
+      row.addEventListener('dblclick', function () {
+        if (!entry.dir) void pickBrowser();
+      });
+      dom.browseList.appendChild(row);
+    });
+  }
+
+  async function pickBrowser() {
+    if (state.browse.mode === 'image') {
+      const image = state.browse.selected;
+      if (!image) {
+        toast(t('pickImage', '请先选一张封面图片'), 'error');
+        return;
+      }
+      await applyCover(image);
+      closeBrowser();
+      return;
+    }
+    const folder = state.browse.selected || state.browse.path;
+    if (!folder) {
+      toast(t('pickFolder', '先选一个音乐文件夹'), 'error');
+      return;
+    }
+    closeBrowser();
+    await scanFolder(folder);
+  }
+
+  async function scanFolder(folder) {
+    dom.listBox.innerHTML = '<div class="empty">' + t('scanning', '正在扫描…') + '</div>';
+    try {
+      const data = await callAction('scan', { folder: folder });
+      state.songs = Array.isArray(data.songs) ? data.songs : [];
+      state.folder = String(data.folder || '');
+      state.index = -1;
+      renderList();
+      void persistPlaylist();
+      if (!state.songs.length) toast(t('empty', '这个文件夹里没有音频'), 'error');
+    } catch (error) {
+      toast(error && error.message ? String(error.message) : String(error), 'error');
+    }
+  }
+
+  async function applyCover(imagePath) {
+    const song = currentSong();
+    if (!song) {
+      toast(t('pickFolder', '先选一首歌'), 'error');
+      return;
+    }
+    try {
+      const data = await callAction('cover_set', { path: song.path, image: imagePath, mode: 'replace' });
+      toast(t('coverSaved', '封面已写入') + (data.backup ? ' · 备份：' + data.backup : ''), 'info');
+      if (data.song) {
+        state.songs[state.index] = Object.assign({}, song, data.song);
+        renderList();
+        dom.songTitle.textContent = data.song.title || song.title;
+      }
+      await loadCover(song.path);
+    } catch (error) {
+      toast(t('coverFailed', '写封面失败') + '：' + (error && error.message ? String(error.message) : String(error)), 'error');
+    }
+  }
+
+  /* ==================== 启动 ==================== */
+  async function loadLabels() {
+    const data = await callAction('labels', {});
+    state.labels = data;
+    if (data.plugin) {
+      dom.pageTitle.textContent = (data.page && data.page.title) || data.plugin.name || '';
+      dom.pageDesc.textContent = (data.page && data.page.description) || data.plugin.description || '';
+    }
+    dom.footer.textContent = (data.strings && data.strings.credits) || '';
+    dom.folderBtn.textContent = (data.strings && data.strings.browse) || '选择文件夹';
+    dom.filesBtn.textContent = (data.strings && data.strings.addFiles) || '添加文件';
+    dom.coverBtn.textContent = (data.strings && data.strings.changeCover) || '换封面';
+    dom.clearBtn.textContent = (data.strings && data.strings.remove) || '清空';
+    dom.resumeBtn.textContent = (data.strings && data.strings.resume) || '继续上次';
+    const saved = data.state || {};
+    state.songs = Array.isArray(saved.songs) ? saved.songs : [];
+    state.folder = String(saved.folder || '');
+    state.resume = saved.resume || null;
+    renderList();
+    if (state.songs.length) {
+      const lastPath = String(saved.last || '');
+      const index = state.songs.findIndex(function (item) { return item.path === lastPath; });
+      if (index >= 0) {
+        state.index = index;
+        dom.songTitle.textContent = state.songs[index].title || '';
+        void loadCover(state.songs[index].path);
+        dom.songMeta.textContent = state.folder ? state.folder : '';
+        renderList();
+      }
+    }
+  }
+
+  function applyPreview() {
+    state.preview = true;
+    dom.hostBadge.textContent = '预览模式';
+    dom.listBox.innerHTML = '<div class="empty">需要在 XB-SVCB 插件页里打开。</div>';
+  }
+
+  async function boot() {
+    const runtime = host();
+    state.hosted = Boolean(runtime && typeof runtime.runAction === 'function');
+    if (!state.hosted) { applyPreview(); return; }
+    dom.hostBadge.classList.add('is-host');
+    dom.hostBadge.textContent = 'XB-SVCB';
+    try {
+      const ctx = await runtime.getContext();
+      if (ctx && ctx.themeVariables) {
+        Object.keys(ctx.themeVariables).forEach(function (key) {
+          if (/^--[A-Za-z0-9_-]+$/.test(key)) {
+            document.documentElement.style.setProperty(key, String(ctx.themeVariables[key]));
+          }
+        });
+      }
+      const savedLang = await runtime.getStorage('lang', null);
+      if (typeof savedLang === 'string' && LANGS.indexOf(savedLang) >= 0) state.lang = savedLang;
+      dom.lang.value = state.lang;
+    } catch (error) { /* ignore */ }
+    try {
+      await loadLabels();
+    } catch (error) {
+      dom.listBox.innerHTML = '<div class="empty">' + String(error && error.message ? error.message : error) + '</div>';
+    }
+  }
+
+  /* ==================== 事件 ==================== */
+  dom.playBtn.addEventListener('click', function () {
+    if (!state.songs.length) {
+      openBrowser('dir');
+      return;
+    }
+    if (state.index < 0) {
+      void playIndex(0);
+      return;
+    }
+    if (dom.audio.paused) void dom.audio.play().catch(function () {});
+    else dom.audio.pause();
+  });
+  dom.prevBtn.addEventListener('click', function () {
+    if (!state.songs.length) return;
+    void playIndex(Math.max(0, state.index - 1));
+  });
+  dom.nextBtn.addEventListener('click', function () {
+    if (!state.songs.length) return;
+    void playIndex(Math.min(state.songs.length - 1, state.index + 1));
+  });
+  dom.folderBtn.addEventListener('click', function () { openBrowser('dir'); });
+  dom.filesBtn.addEventListener('click', function () { openBrowser('dir'); });
+  dom.coverBtn.addEventListener('click', function () { openBrowser('image'); });
+  dom.clearBtn.addEventListener('click', async function () {
+    state.songs = [];
+    state.index = -1;
+    state.folder = '';
+    dom.audio.pause();
+    dom.audio.removeAttribute('src');
+    renderList();
+    try { await callAction('playlist', { op: 'clear' }); } catch (error) { /* ignore */ }
+  });
+  dom.resumeBtn.addEventListener('click', function () {
+    if (!state.resume || !state.resume.path) {
+      toast(t('resumed', '没有上次记录'), 'info');
+      return;
+    }
+    const index = state.songs.findIndex(function (item) { return item.path === state.resume.path; });
+    if (index < 0) {
+      toast(t('pickFolder', '上次的歌曲不在列表里'), 'info');
+      return;
+    }
+    void playIndex(index, state.resume.seconds);
+  });
+  dom.audio.addEventListener('play', updatePlayButton);
+  dom.audio.addEventListener('pause', updatePlayButton);
+  dom.audio.addEventListener('timeupdate', function () {
+    if (state.seekDragging) return;
+    const duration = Number(dom.audio.duration) || 0;
+    const current = Number(dom.audio.currentTime) || 0;
+    dom.curTime.textContent = fmt(current);
+    dom.totalTime.textContent = fmt(duration);
+    if (duration > 0) dom.seekBar.value = String(Math.round((current / duration) * 1000));
+  });
+  dom.audio.addEventListener('loadedmetadata', function () {
+    dom.totalTime.textContent = fmt(dom.audio.duration);
+  });
+  dom.audio.addEventListener('ended', function () {
+    if (dom.shuffleChk.checked && state.songs.length > 1) {
+      let next = state.index;
+      while (next === state.index) next = Math.floor(Math.random() * state.songs.length);
+      void playIndex(next);
+      return;
+    }
+    if (state.index + 1 < state.songs.length) void playIndex(state.index + 1);
+    else if (dom.repeatChk.checked) void playIndex(0);
+    else updatePlayButton();
+  });
+  dom.seekBar.addEventListener('input', function () {
+    state.seekDragging = true;
+    const duration = Number(dom.audio.duration) || 0;
+    dom.curTime.textContent = fmt((Number(dom.seekBar.value) / 1000) * duration);
+  });
+  dom.seekBar.addEventListener('change', function () {
+    const duration = Number(dom.audio.duration) || 0;
+    if (duration > 0) dom.audio.currentTime = (Number(dom.seekBar.value) / 1000) * duration;
+    state.seekDragging = false;
+  });
+  dom.speedSel.addEventListener('change', function () {
+    dom.audio.playbackRate = Number(dom.speedSel.value) || 1;
+  });
+  dom.lang.addEventListener('change', function () {
+    state.lang = dom.lang.value;
+    try {
+      const promise = host() && host().setStorage('lang', state.lang);
+      if (promise && typeof promise.catch === 'function') promise.catch(function () {});
+    } catch (error) { /* ignore */ }
+    void loadLabels();
+  });
+  dom.browseClose.addEventListener('click', closeBrowser);
+  dom.browseCancel.addEventListener('click', closeBrowser);
+  dom.browsePick.addEventListener('click', function () { void pickBrowser(); });
+  dom.browseGo.addEventListener('click', function () { void loadDir(dom.browsePath.value); });
+  dom.browsePath.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { event.preventDefault(); void loadDir(dom.browsePath.value); }
+  });
+  dom.browseUp.addEventListener('click', function () {
+    const parts = String(state.browse.path || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/');
+    if (parts.length <= 1) { void loadDir(''); return; }
+    parts.pop();
+    void loadDir(parts.join('\\'));
+  });
+  dom.dialog.addEventListener('click', function (event) {
+    if (event.target === dom.dialog) closeBrowser();
+  });
+  window.addEventListener('beforeunload', function () {
+    const song = currentSong();
+    if (song && dom.audio.currentTime > 3) {
+      try {
+        const promise = callAction('progress', { path: song.path, seconds: dom.audio.currentTime });
+        if (promise && typeof promise.catch === 'function') promise.catch(function () {});
+      } catch (error) { /* ignore */ }
+    }
+  });
+
+  void boot();
+})();
+</script>
+</body>
+</html>

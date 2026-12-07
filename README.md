@@ -1,0 +1,83 @@
+# 音乐播放器（XB-SVCB 插件）
+
+在本机播放音乐：播放列表、**断点续播**、倍速 / 循环 / 随机，还能**读取和替换歌曲封面**。
+
+创作者：**3X科技 · DeepSeek（AI 协作）**
+
+---
+
+## 功能
+
+| 功能 | 说明 |
+| --- | --- |
+| 播放列表 | 选一个音乐文件夹（自动扫描 mp3 / wav / flac / m4a / aac / ogg / opus / wma），或用「添加文件」 |
+| 断点续播 | 每首歌自动记住播放位置（每 5 秒记一次），下次打开点「继续上次」或直接播就从原位置接着放 |
+| 播放控制 | 上一首 / 下一首 / 暂停、拖动进度条、0.75×–2× 倍速、单曲循环、随机 |
+| 封面显示 | 自动读取歌曲内嵌封面显示在播放器左侧；没有封面显示占位 |
+| 换封面 | 选一张图片写入歌曲（用 ffmpeg 重封装），**原文件会备份成 `<原文件名>.bak`**；也可另存为 `_新封面` 副本 |
+| 列表持久化 | 播放列表存在插件数据目录，重开插件页自动恢复 |
+| 三语界面 | 中文 / English / 日本語 |
+
+## 为什么需要本地媒体服务
+
+插件页面运行在宿主的 `sandbox="allow-scripts"` iframe 里，**没有 same-origin，也不能读本地文件**，
+所以插件自带 `media_server.py`：
+
+- 只监听 `127.0.0.1` 的随机端口；
+- 用 **HMAC 签名的临时链接**（12 小时有效）把指定文件流给 `<audio>` / `<img>`；
+- 音频支持 `Range`，所以能拖动进度条；图片整块输出；
+- 只放行签过名 + 白名单扩展名的文件，不会变成任意文件服务器。
+
+## 文件
+
+```text
+xb-svcb-music-player/
+├─ xb-svcb-plugin.json        清单（runtime = hybrid）
+├─ plugin.py                  后端动作：labels / browse / scan / song / progress / cover_get / cover_set / playlist
+├─ media_server.py            本地媒体服务（签名链接 + Range）
+├─ dist/frontend/index.html   播放器页面（原生 HTML/CSS/JS，无构建）
+└─ README.md
+```
+
+## 依赖
+
+- 只用 Python 标准库；
+- 读写封面用宿主自带的 **ffmpeg / ffprobe**（`G:\XB-SVCB\tools\ffmpeg\bin\`）；
+- 不确定 ffmpeg 位置时，可以设置环境变量 `XB_SVCB_FFMPEG` 指向 `ffmpeg.exe`。
+
+## 权限
+
+| 权限 | 用途 |
+| --- | --- |
+| `python.execute` | 运行扫描、读进度、读写封面等动作 |
+| `filesystem.data` | 保存播放列表、播放进度、封面缓存与临时文件 |
+| `filesystem.plugin` | 读取插件自身文件（`media_server.py`） |
+| `process` | 启动本地媒体服务、调用 ffmpeg 处理封面 |
+
+## 数据与卸载
+
+- 数据目录：`plugin-data/com.xbsvcb.music-player/`
+  - `playlist.json` 播放列表、`progress.json` 播放进度、`covers/` 封面缓存、`tmp/` 临时文件
+- 独立环境（1.0 起）：`plugin-environments/com.xbsvcb.music-player/`
+- 卸载会删除插件代码、`plugin-data/...` 与 `plugin-environments/...`，不自动备份；
+- **换封面会改动歌曲文件本身**（默认模式），原文件备份在同一目录的 `.bak` 里，请自行确认。
+
+## 已知限制
+
+- 只扫描一级目录，不递归子文件夹；
+- 大文件（> 1 GB）也能播，但首帧加载会慢一些；
+- 音频格式解码依赖浏览器内置解码器（mp3 / wav / flac / m4a 一般没问题，wma 可能不支持）；
+- 封面写入对 mp3 / flac / m4a 效果最好；个别文件可能因为容器特性被 ffmpeg 拒绝，会给出提示并保留原文件；
+- 换封面时如果歌曲正在播放，需要重新点播放才会用新文件。
+
+## 兼容性
+
+XB-SVCB 0.1.x 与 1.0：清单在两代解析器上都校验通过（hybrid + `frontend.entry` + `python.entry`）。
+
+## 更新记录
+
+**1.0.0**
+
+- 首个版本：播放列表、断点续播、倍速 / 循环 / 随机、封面读取与替换；
+- 自带本地媒体服务（HMAC 签名链接 + Range），页面内直接播放；
+- 中英日三语界面。

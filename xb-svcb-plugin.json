@@ -1,0 +1,40 @@
+{
+  "id": "com.xbsvcb.music-player",
+  "name": "音乐播放器",
+  "version": "1.0.0",
+  "description": "播放本机音乐：播放列表、断点续播、倍速与循环，可读取和替换歌曲封面。创作者：3X科技 · DeepSeek（AI 协作）。",
+  "author": "3X科技 · DeepSeek（AI 协作）",
+  "runtime": "hybrid",
+  "python": {
+    "entry": "plugin.py"
+  },
+  "frontend": {
+    "entry": "dist/frontend/index.html"
+  },
+  "permissions": [
+    "python.execute",
+    "filesystem.data",
+    "filesystem.plugin",
+    "process"
+  ],
+  "pages": [
+    {
+      "id": "player",
+      "title": "音乐播放器",
+      "description": "选一个音乐文件夹，断点续播，随时换封面。",
+      "fields": [],
+      "actions": []
+    }
+  ],
+  "actions": [
+    { "id": "labels", "label": "界面文案", "type": "python", "handler": "labels" },
+    { "id": "browse", "label": "浏览文件夹", "type": "python", "handler": "browse" },
+    { "id": "scan", "label": "扫描歌曲", "type": "python", "handler": "scan" },
+    { "id": "song", "label": "歌曲信息", "type": "python", "handler": "song" },
+    { "id": "progress", "label": "播放进度", "type": "python", "handler": "progress" },
+    { "id": "cover_get", "label": "读取封面", "type": "python", "handler": "cover_get" },
+    { "id": "cover_set", "label": "写入封面", "type": "python", "handler": "cover_set" },
+    { "id": "playlist", "label": "播放列表", "type": "python", "handler": "playlist" }
+  ],
+  "workflow": {}
+}
