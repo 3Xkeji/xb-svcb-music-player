@@ -31,7 +31,36 @@ from xb_svcb_plugin import Plugin, PluginContext
 PLUGIN_ID = "com.xbsvcb.music-player"
 plugin = Plugin(PLUGIN_ID)
 
-AUDIO_EXTS = (".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wma", ".aif", ".aiff")
+# 扫描时接受的音频格式（覆盖常见无损 / 有损 / 容器）
+AUDIO_EXTS = (
+    ".mp3", ".wav", ".flac", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".wma",
+    ".aif", ".aiff", ".ape", ".dsf", ".dff", ".mka", ".mp4", ".webm", ".amr",
+    ".ac3", ".tta", ".wv", ".mpc", ".mp2",
+)
+# 浏览器（Chromium）能直接解码、不需要转码的格式
+BROWSER_SAFE = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm", ".mp4"}
+# 无损类：转码播放时用 FLAC，其余用高码率 MP3
+LOSSLESS = {".wav", ".flac", ".ape", ".aif", ".aiff", ".dsf", ".dff", ".wv", ".tta"}
+EXPORT_FORMATS = {
+    "copy": ("原样复制", None),
+    "mp3": ("MP3 320k", ["-c:a", "libmp3lame", "-b:a", "320k"]),
+    "flac": ("FLAC 无损", ["-c:a", "flac"]),
+    "wav": ("WAV 16bit", ["-c:a", "pcm_s16le"]),
+    "m4a": ("M4A AAC", ["-c:a", "aac", "-b:a", "256k"]),
+    "ogg": ("OGG Vorbis", ["-c:a", "libvorbis", "-q:a", "6"]),
+}
+TAG_FIELDS = {
+    "title": "title",
+    "artist": "artist",
+    "album": "album",
+    "album_artist": "album_artist",
+    "date": "date",
+    "genre": "genre",
+    "track": "track",
+    "disc": "disc",
+    "comment": "comment",
+    "lyrics": "lyrics",
+}
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 LANGS = ("zh", "en", "ja")
 MEDIA_TTL = 12 * 3600
@@ -154,6 +183,115 @@ _UI_STRINGS = tuple(
     if key.startswith("ui.strings.")
 )
 
+
+# ---------------------------------------------------- 2.0 文案（格式/标签/导出）
+
+_MSG_V2: dict[str, dict[str, str]] = {
+    "zh": {
+        "ui.strings.compatMode": "全格式兼容（自动转码）",
+        "ui.strings.transcoding": "正在转码为可播放格式…",
+        "ui.strings.format": "格式",
+        "ui.strings.transcoded": "已转码播放",
+        "ui.strings.info": "歌曲信息",
+        "ui.strings.tagTitle": "标题",
+        "ui.strings.tagArtist": "歌手",
+        "ui.strings.tagAlbum": "专辑",
+        "ui.strings.tagYear": "年份",
+        "ui.strings.tagGenre": "流派",
+        "ui.strings.tagTrack": "音轨号",
+        "ui.strings.tagComment": "备注",
+        "ui.strings.tagSave": "保存信息",
+        "ui.strings.tagSaved": "歌曲信息已写入（原文件已备份）",
+        "ui.strings.tagFailed": "写入失败",
+        "ui.strings.tagRead": "已读取当前信息",
+        "ui.strings.export": "导出歌曲",
+        "ui.strings.exportFormat": "导出格式",
+        "ui.strings.exportDir": "导出到",
+        "ui.strings.exportAll": "导出全部",
+        "ui.strings.exportCurrent": "导出当前",
+        "ui.strings.exportStart": "开始导出",
+        "ui.strings.exporting": "正在导出…",
+        "ui.strings.exportDone": "导出完成",
+        "ui.strings.exportFailed": "导出失败",
+        "ui.strings.exportResult": "导出结果",
+        "ui.strings.exportEmpty": "请先添加歌曲",
+        "ui.strings.exportPickDir": "请先选择导出目录",
+        "ui.strings.browseDir": "选择导出目录",
+        "ui.strings.unsupported": "这个格式读不了：{ext}",
+    },
+    "en": {
+        "ui.strings.compatMode": "Universal (auto-transcode)",
+        "ui.strings.transcoding": "Transcoding to a playable format…",
+        "ui.strings.format": "Format",
+        "ui.strings.transcoded": "Transcoded for playback",
+        "ui.strings.info": "Song info",
+        "ui.strings.tagTitle": "Title",
+        "ui.strings.tagArtist": "Artist",
+        "ui.strings.tagAlbum": "Album",
+        "ui.strings.tagYear": "Year",
+        "ui.strings.tagGenre": "Genre",
+        "ui.strings.tagTrack": "Track",
+        "ui.strings.tagComment": "Comment",
+        "ui.strings.tagSave": "Save info",
+        "ui.strings.tagSaved": "Song info written (original backed up)",
+        "ui.strings.tagFailed": "Failed to write",
+        "ui.strings.tagRead": "Loaded current info",
+        "ui.strings.export": "Export songs",
+        "ui.strings.exportFormat": "Export format",
+        "ui.strings.exportDir": "Export to",
+        "ui.strings.exportAll": "Export all",
+        "ui.strings.exportCurrent": "Export current",
+        "ui.strings.exportStart": "Start export",
+        "ui.strings.exporting": "Exporting…",
+        "ui.strings.exportDone": "Export finished",
+        "ui.strings.exportFailed": "Export failed",
+        "ui.strings.exportResult": "Export result",
+        "ui.strings.exportEmpty": "Add songs first",
+        "ui.strings.exportPickDir": "Pick an export folder first",
+        "ui.strings.browseDir": "Choose export folder",
+        "ui.strings.unsupported": "Unsupported format: {ext}",
+    },
+    "ja": {
+        "ui.strings.compatMode": "全形式対応（自動変換）",
+        "ui.strings.transcoding": "再生可能な形式に変換中…",
+        "ui.strings.format": "形式",
+        "ui.strings.transcoded": "変換して再生",
+        "ui.strings.info": "曲情報",
+        "ui.strings.tagTitle": "タイトル",
+        "ui.strings.tagArtist": "アーティスト",
+        "ui.strings.tagAlbum": "アルバム",
+        "ui.strings.tagYear": "年",
+        "ui.strings.tagGenre": "ジャンル",
+        "ui.strings.tagTrack": "トラック",
+        "ui.strings.tagComment": "コメント",
+        "ui.strings.tagSave": "情報を保存",
+        "ui.strings.tagSaved": "曲情報を書き込みました（元ファイルはバックアップ済み）",
+        "ui.strings.tagFailed": "書き込みに失敗",
+        "ui.strings.tagRead": "現在の情報を読み込みました",
+        "ui.strings.export": "曲を書き出す",
+        "ui.strings.exportFormat": "書き出し形式",
+        "ui.strings.exportDir": "書き出し先",
+        "ui.strings.exportAll": "すべて書き出す",
+        "ui.strings.exportCurrent": "現在の曲を書き出す",
+        "ui.strings.exportStart": "書き出し開始",
+        "ui.strings.exporting": "書き出し中…",
+        "ui.strings.exportDone": "書き出し完了",
+        "ui.strings.exportFailed": "書き出し失敗",
+        "ui.strings.exportResult": "書き出し結果",
+        "ui.strings.exportEmpty": "先に曲を追加してください",
+        "ui.strings.exportPickDir": "先に書き出し先を選んでください",
+        "ui.strings.browseDir": "書き出し先を選択",
+        "ui.strings.unsupported": "この形式は読めません：{ext}",
+    },
+}
+
+for _v2_lang, _v2_table in _MSG_V2.items():
+    _MSG.setdefault(_v2_lang, {}).update(_v2_table)
+
+# 文案增补后重新计算页面可用字符串（labels 动作按这个列表返回）
+_UI_STRINGS = tuple(
+    key.split(".", 2)[2] for key in _MSG["zh"] if key.startswith("ui.strings.")
+)
 
 def _t(lang: str, key: str, **kw: Any) -> str:
     table = _MSG.get(lang) or _MSG["zh"]
@@ -371,6 +509,7 @@ def _song_payload(ctx: PluginContext, path: Path) -> dict[str, Any]:
         "size": int(stat.st_size) if stat else 0,
         "duration": round(duration, 2),
         "has_cover": has_video,
+        "format": path.suffix.lower().lstrip("."),
         "media": _media_url(ctx, path) if stat else "",
     }
 
@@ -678,9 +817,21 @@ def _media_for(ctx: PluginContext, raw: Any) -> dict[str, Any]:
 
 @plugin.action("song")
 def song(ctx: PluginContext, values: dict[str, Any]) -> dict[str, Any]:
-    """取单首歌的信息（含播放地址）。"""
-    _lang(values or {}, ctx)
-    return _media_for(ctx, values.get("path"))
+    """取单首歌的信息（含播放地址）；浏览器解不了的格式会自动转码。"""
+    lang = _lang(values or {}, ctx)
+    path = _as_path(values.get("path"))
+    if path is None or not path.is_file():
+        raise ValueError("歌曲文件不存在")
+    if path.suffix.lower() not in AUDIO_EXTS:
+        raise ValueError(_t(lang, "ui.strings.unsupported", ext=path.suffix))
+    playable, transcoded = _ensure_playable(ctx, path, lang)
+    payload = _song_payload(ctx, path)
+    payload["media"] = _media_url(ctx, playable)
+    payload["transcoded"] = transcoded
+    payload["playable_path"] = str(playable)
+    payload["format"] = path.suffix.lower().lstrip(".")
+    payload["tags"] = _tags_of(path)
+    return payload
 
 
 @plugin.on_enable
@@ -688,3 +839,229 @@ def on_enable(ctx: PluginContext) -> None:
     ctx.config.setdefault("lang", "zh")
     ctx.config.setdefault("last_path", "")
     ctx.save_config()
+
+
+# ===================================================== 2.0：转码播放 / 标签 / 导出
+
+
+def _transcode_dir(ctx: PluginContext) -> Path:
+    folder = ctx.data_dir / "transcoded"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _cache_key(path: Path) -> str:
+    try:
+        stat = path.stat()
+        stamp = f"{path}|{stat.st_size}|{int(stat.st_mtime)}"
+    except OSError:
+        stamp = str(path)
+    return hashlib.md5(stamp.encode("utf-8")).hexdigest()[:16]
+
+
+def _ensure_playable(ctx: PluginContext, path: Path, lang: str) -> tuple[Path, bool]:
+    """返回 (给页面播放的文件, 是否转码过)。浏览器解不了的格式用 ffmpeg 转一份缓存。"""
+    suffix = path.suffix.lower()
+    if suffix in BROWSER_SAFE:
+        return path, False
+    target_suffix = ".flac" if suffix in LOSSLESS else ".mp3"
+    cache = _transcode_dir(ctx) / f"{_cache_key(path)}{target_suffix}"
+    if cache.is_file() and cache.stat().st_size > 1024:
+        return cache, True
+    args = ["-i", str(path), "-vn", "-map", "0:a:0"]
+    if target_suffix == ".flac":
+        args += ["-c:a", "flac"]
+    else:
+        args += ["-c:a", "libmp3lame", "-b:a", "256k"]
+    args.append(str(cache))
+    code_, detail = _ffmpeg(args, timeout=120)
+    if code_ != 0 or not cache.is_file():
+        try:
+            cache.unlink()
+        except OSError:
+            pass
+        raise RuntimeError(f"转码失败：{detail[:200] or 'ffmpeg 退出码 ' + str(code_)}")
+    return cache, True
+
+
+def _tags_of(path: Path) -> dict[str, Any]:
+    info = _ffprobe_json(path, "format=duration:format_tags:stream=codec_type,codec_name:stream_tags")
+    fmt = info.get("format") or {}
+    tags = {str(k).lower(): str(v) for k, v in (fmt.get("tags") or {}).items()}
+    streams = [item for item in (info.get("streams") or []) if isinstance(item, dict)]
+    audio_streams = [s for s in streams if str(s.get("codec_type")) == "audio"]
+    video_streams = [s for s in streams if str(s.get("codec_type")) == "video"]
+    try:
+        duration = float(fmt.get("duration") or 0)
+    except (TypeError, ValueError):
+        duration = 0.0
+    stream_tags = {}
+    for stream in audio_streams[:1] + video_streams[:1]:
+        for key, value in (stream.get("tags") or {}).items():
+            stream_tags[str(key).lower()] = str(value)
+    return {
+        "title": tags.get("title", ""),
+        "artist": tags.get("artist", ""),
+        "album": tags.get("album", ""),
+        "album_artist": tags.get("album_artist", ""),
+        "date": tags.get("date", "") or tags.get("year", ""),
+        "genre": tags.get("genre", ""),
+        "track": tags.get("track", ""),
+        "disc": tags.get("disc", ""),
+        "comment": tags.get("comment", ""),
+        "lyrics": tags.get("lyrics", "") or tags.get("unsyncedlyrics", ""),
+        "duration": round(duration, 2),
+        "codec": str((audio_streams[0] or {}).get("codec_name") or "") if audio_streams else "",
+        "has_cover": bool(video_streams),
+        "cover_hint": stream_tags.get("title", ""),
+    }
+
+
+@plugin.action("tags_get")
+def tags_get(ctx: PluginContext, values: dict[str, Any]) -> dict[str, Any]:
+    lang = _lang(values or {}, ctx)
+    path = _as_path(values.get("path"))
+    if path is None or not path.is_file():
+        raise ValueError("歌曲文件不存在")
+    if path.suffix.lower() not in AUDIO_EXTS:
+        raise ValueError(_t(lang, "ui.strings.unsupported", ext=path.suffix))
+    data = _tags_of(path)
+    data["path"] = str(path)
+    data["name"] = path.name
+    return data
+
+
+@plugin.action("tags_set")
+def tags_set(ctx: PluginContext, values: dict[str, Any]) -> dict[str, Any]:
+    """写入歌曲信息（标题/歌手/专辑/年份/流派/音轨/备注/歌词）。原文件备份为 .bak。"""
+    lang = _lang(values or {}, ctx)
+    path = _as_path(values.get("path"))
+    if path is None or not path.is_file():
+        raise ValueError("歌曲文件不存在")
+    if path.suffix.lower() not in AUDIO_EXTS:
+        raise ValueError(_t(lang, "ui.strings.unsupported", ext=path.suffix))
+    tags = values.get("tags") or {}
+    if not isinstance(tags, dict):
+        raise ValueError("歌曲信息格式不对")
+    args = ["-i", str(path), "-map", "0", "-c", "copy"]
+    changed: list[str] = []
+    for key, ffmpeg_key in TAG_FIELDS.items():
+        if key not in tags:
+            continue
+        text = str(tags.get(key) or "").strip()
+        args += ["-metadata", f"{ffmpeg_key}={text}"]
+        changed.append(key)
+    if not changed:
+        return {"ok": True, "changed": [], "path": str(path), "tags": _tags_of(path)}
+
+    work = ctx.data_dir / "tmp"
+    work.mkdir(parents=True, exist_ok=True)
+    temporary = work / f"tags-{int(time.time() * 1000)}{path.suffix}"
+    args.append(str(temporary))
+    code_, detail = _ffmpeg(args, timeout=120)
+    if code_ != 0 or not temporary.is_file():
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise RuntimeError(_t(lang, "ui.strings.tagFailed") + "：" + (detail[:300] or str(code_)))
+    backup_path = path.with_name(f"{path.name}.bak")
+    index = 1
+    while backup_path.exists():
+        backup_path = path.with_name(f"{path.name}.bak{index}")
+        index += 1
+    try:
+        shutil.copy2(path, backup_path)
+        shutil.move(str(temporary), str(path))
+    except OSError as exc:
+        raise RuntimeError(f"替换文件失败：{exc}") from exc
+    # 封面缓存与转码缓存失效
+    cache = _cover_cache_dir(ctx) / f"{hashlib.md5(str(path).encode('utf-8')).hexdigest()[:12]}.jpg"
+    try:
+        cache.unlink()
+    except OSError:
+        pass
+    for cached in _transcode_dir(ctx).glob(f"{_cache_key(path)}*"):
+        try:
+            cached.unlink()
+        except OSError:
+            pass
+    return {
+        "ok": True,
+        "changed": changed,
+        "path": str(path),
+        "backup": str(backup_path),
+        "tags": _tags_of(path),
+        "song": _song_payload(ctx, path),
+    }
+
+
+@plugin.action("export")
+def export(ctx: PluginContext, values: dict[str, Any]) -> dict[str, Any]:
+    """导出歌曲：原样复制，或转成 mp3 / flac / wav / m4a / ogg。"""
+    lang = _lang(values or {}, ctx)
+    songs = values.get("songs")
+    if not isinstance(songs, list) or not songs:
+        raise ValueError(_t(lang, "ui.strings.exportEmpty"))
+    out_raw = _as_path(values.get("out_dir"))
+    if out_raw is None:
+        raise ValueError(_t(lang, "ui.strings.exportPickDir"))
+    out_dir = out_raw
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(f"无法创建导出目录：{exc}") from exc
+    fmt = str(values.get("format") or "copy").strip().lower()
+    if fmt not in EXPORT_FORMATS:
+        fmt = "copy"
+    label, audio_args = EXPORT_FORMATS[fmt]
+    results: list[dict[str, Any]] = []
+    for raw in songs:
+        source = _as_path(raw)
+        if source is None or not source.is_file():
+            results.append({"source": str(raw), "ok": False, "error": "文件不存在"})
+            continue
+        suffix = source.suffix.lower()
+        if suffix not in AUDIO_EXTS:
+            results.append({"source": str(source), "ok": False, "error": "不支持的格式"})
+            continue
+        if fmt == "copy":
+            target = out_dir / source.name
+            index = 1
+            while target.exists():
+                target = out_dir / f"{source.stem}-{index}{source.suffix}"
+                index += 1
+            try:
+                shutil.copy2(source, target)
+                results.append({"source": str(source), "target": str(target), "ok": True, "format": "copy"})
+            except OSError as exc:
+                results.append({"source": str(source), "ok": False, "error": str(exc)})
+            continue
+        target_suffix = f".{fmt}"
+        target = out_dir / f"{source.stem}{target_suffix}"
+        index = 1
+        while target.exists():
+            target = out_dir / f"{source.stem}-{index}{target_suffix}"
+            index += 1
+        args = ["-i", str(source), "-vn", "-map", "0:a:0"] + list(audio_args) + [str(target)]
+        code_, detail = _ffmpeg(args, timeout=180)
+        if code_ == 0 and target.is_file():
+            results.append({"source": str(source), "target": str(target), "ok": True, "format": fmt})
+        else:
+            try:
+                if target.is_file():
+                    target.unlink()
+            except OSError:
+                pass
+            results.append({"source": str(source), "ok": False, "error": detail[:200] or f"ffmpeg {code_}"})
+    ok_count = sum(1 for item in results if item.get("ok"))
+    return {
+        "ok": ok_count > 0,
+        "format": fmt,
+        "format_label": label,
+        "out_dir": str(out_dir),
+        "count": len(results),
+        "succeeded": ok_count,
+        "failed": len(results) - ok_count,
+        "results": results,
+    }

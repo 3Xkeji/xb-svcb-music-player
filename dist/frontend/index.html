@@ -108,6 +108,18 @@
   .browser .row.is-dir { font-weight: 600; }
   .hint { color: var(--muted); font-size: 12px; }
   .dlg-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+
+  .form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .form label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+  .form label.span-2 { grid-column: 1 / -1; }
+  .form input, .form select { width: 100%; }
+  .inline-row { display: flex; gap: 8px; }
+  .inline-row input { flex: 1 1 auto; }
+  .export-result { max-height: 26vh; overflow: auto; display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+  .export-result .ok { color: var(--accent); }
+  .export-result .bad { color: var(--danger); }
+  .fmt-badge { padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+  @media (max-width: 620px) { .form { grid-template-columns: 1fr; } }
   .toast-stack { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
   .toast { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(12,16,26,.96); font-size: 13px; max-width: 380px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
   .toast.is-error { border-color: rgba(255,120,140,.6); color: #ffb9c8; }
@@ -133,6 +145,8 @@
       <span class="badge" id="hostBadge">…</span>
       <button id="folderBtn" type="button" class="primary">选择文件夹</button>
       <button id="filesBtn" type="button">添加文件</button>
+      <button id="infoBtn" type="button">歌曲信息</button>
+      <button id="exportBtn" type="button">导出</button>
       <select id="langSelect" aria-label="Language">
         <option value="zh">中文</option>
         <option value="en">English</option>
@@ -198,6 +212,69 @@
 </div>
 
 <audio id="audio" preload="metadata"></audio>
+
+<dialog id="infoDialog">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h3 id="infoTitle">歌曲信息</h3>
+      <button id="infoClose" type="button">×</button>
+    </div>
+    <div class="form">
+      <label>标题 <input id="tagTitle" type="text" spellcheck="false"></label>
+      <label>歌手 <input id="tagArtist" type="text" spellcheck="false"></label>
+      <label>专辑 <input id="tagAlbum" type="text" spellcheck="false"></label>
+      <label>年份 <input id="tagYear" type="text" spellcheck="false"></label>
+      <label>流派 <input id="tagGenre" type="text" spellcheck="false"></label>
+      <label>音轨号 <input id="tagTrack" type="text" spellcheck="false"></label>
+      <label class="span-2">备注 <input id="tagComment" type="text" spellcheck="false"></label>
+    </div>
+    <div class="hint" id="infoMeta"></div>
+    <div class="dlg-actions">
+      <button id="infoReload" type="button">重新读取</button>
+      <button id="infoCancel" type="button">取消</button>
+      <button id="infoSave" type="button" class="primary">保存信息</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="exportDialog">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h3 id="exportTitle">导出歌曲</h3>
+      <button id="exportClose" type="button">×</button>
+    </div>
+    <div class="form">
+      <label>导出格式
+        <select id="exportFormat">
+          <option value="copy">原样复制</option>
+          <option value="mp3">MP3 320k</option>
+          <option value="flac">FLAC 无损</option>
+          <option value="wav">WAV 16bit</option>
+          <option value="m4a">M4A AAC</option>
+          <option value="ogg">OGG Vorbis</option>
+        </select>
+      </label>
+      <label>导出范围
+        <select id="exportScope">
+          <option value="all">全部歌曲</option>
+          <option value="current">当前歌曲</option>
+        </select>
+      </label>
+      <label class="span-2">导出到
+        <span class="inline-row">
+          <input id="exportDir" type="text" spellcheck="false" placeholder="选择或填写目录">
+          <button id="exportPickDir" type="button">浏览…</button>
+        </span>
+      </label>
+    </div>
+    <div class="hint" id="exportHint"></div>
+    <div class="export-result" id="exportResult"></div>
+    <div class="dlg-actions">
+      <button id="exportCancel" type="button">取消</button>
+      <button id="exportStart" type="button" class="primary">开始导出</button>
+    </div>
+  </div>
+</dialog>
 
 <dialog id="browseDialog">
   <div class="dlg">
@@ -267,7 +344,34 @@
     browseClose: $('browseClose'),
     browseCancel: $('browseCancel'),
     browsePick: $('browsePick'),
-    toastStack: $('toastStack')
+    toastStack: $('toastStack'),
+    infoBtn: $('infoBtn'),
+    infoDialog: $('infoDialog'),
+    infoTitle: $('infoTitle'),
+    infoClose: $('infoClose'),
+    infoCancel: $('infoCancel'),
+    infoReload: $('infoReload'),
+    infoSave: $('infoSave'),
+    infoMeta: $('infoMeta'),
+    tagTitle: $('tagTitle'),
+    tagArtist: $('tagArtist'),
+    tagAlbum: $('tagAlbum'),
+    tagYear: $('tagYear'),
+    tagGenre: $('tagGenre'),
+    tagTrack: $('tagTrack'),
+    tagComment: $('tagComment'),
+    exportBtn: $('exportBtn'),
+    exportDialog: $('exportDialog'),
+    exportTitle: $('exportTitle'),
+    exportClose: $('exportClose'),
+    exportCancel: $('exportCancel'),
+    exportStart: $('exportStart'),
+    exportFormat: $('exportFormat'),
+    exportScope: $('exportScope'),
+    exportDir: $('exportDir'),
+    exportPickDir: $('exportPickDir'),
+    exportHint: $('exportHint'),
+    exportResult: $('exportResult')
   };
 
   const LANGS = ['zh', 'en', 'ja'];
@@ -383,8 +487,22 @@
     dom.songMeta.textContent = (song.duration ? fmt(song.duration) : '') + (state.folder ? ' · ' + state.folder : '');
     dom.coverBtn.disabled = false;
     try {
+      if (song.transcoded === undefined) dom.songMeta.textContent = t('transcoding', '正在准备播放…');
       const info = await callAction('song', { path: song.path });
       dom.audio.src = String(info.media || song.media || '');
+      if (info.transcoded) {
+        song.transcoded = true;
+        toast(t('transcoded', '已转码播放') + ' · ' + String(info.format || '').toUpperCase(), 'info');
+      }
+      if (info.tags) {
+        song.tags = info.tags;
+        if (!song.title && info.tags.title) song.title = info.tags.title;
+      }
+      const metaParts = [];
+      if (info.format) metaParts.push(String(info.format).toUpperCase());
+      if (info.tags && info.tags.title) metaParts.push(info.tags.title);
+      if (info.tags && info.tags.artist) metaParts.push(info.tags.artist);
+      dom.songMeta.textContent = metaParts.join(' · ') || (state.folder || '');
     } catch (error) {
       toast(error && error.message ? String(error.message) : String(error), 'error');
       return;
@@ -451,8 +569,134 @@
     } catch (error) { /* ignore */ }
   }
 
+
+  /* ==================== 歌曲信息 ==================== */
+  function fillTags(tags) {
+    dom.tagTitle.value = tags.title || '';
+    dom.tagArtist.value = tags.artist || '';
+    dom.tagAlbum.value = tags.album || '';
+    dom.tagYear.value = tags.date || '';
+    dom.tagGenre.value = tags.genre || '';
+    dom.tagTrack.value = tags.track || '';
+    dom.tagComment.value = tags.comment || '';
+    const parts = [];
+    if (tags.format) parts.push(tags.format.toUpperCase());
+    if (tags.duration) parts.push(fmt(tags.duration));
+    if (tags.codec) parts.push(tags.codec);
+    dom.infoMeta.textContent = parts.join(' · ');
+  }
+
+  async function loadTags() {
+    const song = currentSong();
+    if (!song) return;
+    try {
+      const tags = await callAction('tags_get', { path: song.path });
+      fillTags(tags);
+      toast(t('tagRead', '已读取当前信息'), 'info');
+    } catch (error) {
+      toast(error && error.message ? String(error.message) : String(error), 'error');
+    }
+  }
+
+  function openInfo() {
+    const song = currentSong();
+    if (!song) {
+      toast(t('pickFolder', '先选一首歌'), 'info');
+      return;
+    }
+    dom.infoTitle.textContent = (t('info', '歌曲信息')) + ' · ' + (song.title || song.name || '');
+    dom.infoMeta.textContent = '';
+    ['tagTitle', 'tagArtist', 'tagAlbum', 'tagYear', 'tagGenre', 'tagTrack', 'tagComment'].forEach(function (key) {
+      if (dom[key]) dom[key].value = '';
+    });
+    if (typeof dom.infoDialog.showModal === 'function' && !dom.infoDialog.open) dom.infoDialog.showModal();
+    void loadTags();
+  }
+
+  async function saveTags() {
+    const song = currentSong();
+    if (!song) return;
+    const tags = {
+      title: dom.tagTitle.value.trim(),
+      artist: dom.tagArtist.value.trim(),
+      album: dom.tagAlbum.value.trim(),
+      date: dom.tagYear.value.trim(),
+      genre: dom.tagGenre.value.trim(),
+      track: dom.tagTrack.value.trim(),
+      comment: dom.tagComment.value.trim()
+    };
+    try {
+      const data = await callAction('tags_set', { path: song.path, tags: tags });
+      toast(t('tagSaved', '歌曲信息已写入（原文件已备份）'), 'info');
+      if (data.song) {
+        state.songs[state.index] = Object.assign({}, song, data.song);
+        if (data.tags && data.tags.title) state.songs[state.index].title = data.tags.title;
+        renderList();
+        dom.songTitle.textContent = data.tags && data.tags.title ? data.tags.title : (song.title || '');
+      }
+      if (dom.infoDialog.open) dom.infoDialog.close();
+    } catch (error) {
+      toast(t('tagFailed', '写入失败') + '：' + (error && error.message ? String(error.message) : String(error)), 'error');
+    }
+  }
+
+  /* ==================== 导出 ==================== */
+  function openExport() {
+    if (typeof dom.exportDialog.showModal === 'function' && !dom.exportDialog.open) dom.exportDialog.showModal();
+    dom.exportResult.innerHTML = '';
+    dom.exportHint.textContent = '';
+    if (!dom.exportDir.value) {
+      const song = currentSong();
+      if (song && song.path) {
+        const parts = String(song.path).replace(/\\/g, '/').split('/');
+        parts.pop();
+        dom.exportDir.value = parts.join('\\');
+      }
+    }
+  }
+
+  async function startExport() {
+    const dir = dom.exportDir.value.trim();
+    if (!dir) {
+      toast(t('exportPickDir', '请先选择导出目录'), 'error');
+      return;
+    }
+    let songs = state.songs;
+    if (dom.exportScope.value === 'current') {
+      const song = currentSong();
+      songs = song ? [song] : [];
+    }
+    if (!songs.length) {
+      toast(t('exportEmpty', '请先添加歌曲'), 'error');
+      return;
+    }
+    dom.exportStart.disabled = true;
+    dom.exportHint.textContent = t('exporting', '正在导出…');
+    dom.exportResult.innerHTML = '';
+    try {
+      const data = await callAction('export', {
+        songs: songs.map(function (item) { return item.path; }),
+        out_dir: dir,
+        format: dom.exportFormat.value
+      });
+      dom.exportHint.textContent = data.succeeded + ' OK / ' + data.failed + ' FAIL · ' + (data.format_label || data.format);
+      (data.results || []).forEach(function (item) {
+        const row = document.createElement('div');
+        row.className = item.ok ? 'ok' : 'bad';
+        row.textContent = (item.ok ? '✓ ' : '✗ ') + (item.target || item.source) + (item.error ? ' · ' + item.error : '');
+        dom.exportResult.appendChild(row);
+      });
+      toast(t('exportDone', '导出完成') + '：' + data.succeeded + '/' + data.count, 'info');
+    } catch (error) {
+      toast(t('exportFailed', '导出失败') + '：' + (error && error.message ? String(error.message) : String(error)), 'error');
+    } finally {
+      dom.exportStart.disabled = false;
+    }
+  }
+
   /* ==================== 浏览 ==================== */
   function openBrowser(mode) {
+    if (mode !== 'image' && state.browse.target !== 'export-dir') state.browse.target = '';
     if (!state.hosted || state.preview) {
       toast(t('loading', '预览模式'), 'error');
       return;
@@ -556,6 +800,11 @@
       return;
     }
     closeBrowser();
+    if (state.browse.target === 'export-dir') {
+      dom.exportDir.value = folder;
+      state.browse.target = '';
+      return;
+    }
     await scanFolder(folder);
   }
 
@@ -748,6 +997,29 @@
     } catch (error) { /* ignore */ }
     void loadLabels();
   });
+
+  dom.infoBtn.addEventListener('click', openInfo);
+  dom.infoClose.addEventListener('click', function () { if (dom.infoDialog.open) dom.infoDialog.close(); });
+  dom.infoCancel.addEventListener('click', function () { if (dom.infoDialog.open) dom.infoDialog.close(); });
+  dom.infoReload.addEventListener('click', function () { void loadTags(); });
+  dom.infoSave.addEventListener('click', function () { void saveTags(); });
+  dom.infoDialog.addEventListener('click', function (event) {
+    if (event.target === dom.infoDialog) dom.infoDialog.close();
+  });
+
+  dom.exportBtn.addEventListener('click', openExport);
+  dom.exportClose.addEventListener('click', function () { if (dom.exportDialog.open) dom.exportDialog.close(); });
+  dom.exportCancel.addEventListener('click', function () { if (dom.exportDialog.open) dom.exportDialog.close(); });
+  dom.exportStart.addEventListener('click', function () { void startExport(); });
+  dom.exportPickDir.addEventListener('click', function () {
+    state.browse.mode = 'dir';
+    state.browse.target = 'export-dir';
+    openBrowser('dir');
+  });
+  dom.exportDialog.addEventListener('click', function (event) {
+    if (event.target === dom.exportDialog) dom.exportDialog.close();
+  });
+
   dom.browseClose.addEventListener('click', closeBrowser);
   dom.browseCancel.addEventListener('click', closeBrowser);
   dom.browsePick.addEventListener('click', function () { void pickBrowser(); });
