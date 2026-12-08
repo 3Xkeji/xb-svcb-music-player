@@ -1046,6 +1046,19 @@
     }
   });
 
+
+  // 关闭插件页时尽量结束本地媒体服务（兜底靠服务端空闲超时）
+  function shutdownOnUnload() {
+    if (!state.hosted || state.preview) return;
+    try {
+      const promise = window.XBSVCB.runAction('shutdown', { lang: state.lang });
+      if (promise && typeof promise.catch === 'function') promise.catch(function () {});
+    } catch (error) { /* ignore */ }
+  }
+
+  window.addEventListener('pagehide', shutdownOnUnload);
+  window.addEventListener('beforeunload', shutdownOnUnload);
+
   void boot();
 })();
 </script>

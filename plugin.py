@@ -7,17 +7,22 @@
 - 用 ffmpeg 读取 / 写入歌曲封面（mp3 / flac / m4a 等）。
 
 只依赖标准库 + 宿主自带的 ffmpeg。
+
+本地媒体服务的生命周期（2.0.1 起）：服务只活到宿主 XB-SVCB 退出为止，并且永远
+不会弹出 python 控制台黑框，详见下方「本地媒体服务」一节。
 """
 
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import hmac
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -30,6 +35,35 @@ from xb_svcb_plugin import Plugin, PluginContext
 
 PLUGIN_ID = "com.xbsvcb.music-player"
 plugin = Plugin(PLUGIN_ID)
+
+
+def _hide_console() -> None:
+    """宿主没给 Worker 传 CREATE_NO_WINDOW 时，把属于它的控制台黑框藏起来。
+
+    只有控制台里只剩本进程时才动手，避免把用户在终端里跑的宿主控制台一起藏掉。
+    """
+    if os.name != "nt":
+        return
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32.GetConsoleWindow.restype = ctypes.c_void_p
+        hwnd = kernel32.GetConsoleWindow()
+        if not hwnd or not user32.IsWindowVisible(ctypes.c_void_p(hwnd)):
+            return
+        buffer = (ctypes.c_uint32 * 4)()
+        kernel32.GetConsoleProcessList.argtypes = [ctypes.POINTER(ctypes.c_uint32), ctypes.c_uint32]
+        kernel32.GetConsoleProcessList.restype = ctypes.c_uint32
+        if int(kernel32.GetConsoleProcessList(buffer, 4)) > 1:
+            return
+        user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.ShowWindow.restype = ctypes.c_int
+        user32.ShowWindow(ctypes.c_void_p(hwnd), 0)
+    except Exception:  # noqa: BLE001 - 隐藏失败不影响插件本身
+        return
+
+
+_hide_console()
 
 # 扫描时接受的音频格式（覆盖常见无损 / 有损 / 容器）
 AUDIO_EXTS = (
@@ -355,6 +389,19 @@ def _find_tool(name: str) -> str:
     return shutil.which(name) or ""
 
 
+def _no_window_kwargs() -> dict[str, Any]:
+    """隐藏控制台子进程窗口的 subprocess 参数（仅 Windows 生效）。"""
+    if os.name != "nt":
+        return {}
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = subprocess.SW_HIDE
+    return {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+        "startupinfo": startupinfo,
+    }
+
+
 def _ffmpeg(args: list[str], timeout: float = 60.0) -> tuple[int, str]:
     ffmpeg = _find_tool("ffmpeg")
     if not ffmpeg:
@@ -366,7 +413,7 @@ def _ffmpeg(args: list[str], timeout: float = 60.0) -> tuple[int, str]:
         encoding="utf-8",
         errors="replace",
         timeout=timeout,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        **_no_window_kwargs(),
     )
     return completed.returncode, (completed.stderr or completed.stdout or "").strip()
 
@@ -383,7 +430,7 @@ def _ffprobe_json(path: Path, entries: str) -> dict[str, Any]:
             encoding="utf-8",
             errors="replace",
             timeout=25,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            **_no_window_kwargs(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return {}
@@ -396,6 +443,21 @@ def _ffprobe_json(path: Path, entries: str) -> dict[str, Any]:
 
 
 # ------------------------------------------------------- 本地媒体服务
+#
+# 宿主每个动作都会新起一个一次性 Worker，所以媒体服务必须自己管好生命周期：
+#
+# 1. 用 pythonw + CREATE_NO_WINDOW 启动，绝不能带 DETACHED_PROCESS —— venv 的
+#    python.exe 只是个启动器，它会用默认标志再去启动真正的解释器；一旦父进程
+#    「没有控制台」，Windows 就会给解释器新开一个可见的控制台窗口，也就是用户
+#    看到的 python 黑框。
+# 2. media_server.py 启动后会盯着宿主 XB-SVCB 主进程，宿主一退出就自己结束，
+#    不会再留下需要手动关闭的 python 进程。
+
+MEDIA_VERSION = 3
+# 只有识别不到宿主进程时才用空闲超时兜底（秒）；能盯住宿主就不需要它。
+MEDIA_IDLE_SECONDS = 600.0
+_PORT_CACHE: dict[str, int] = {}
+_SECRET_CACHE: dict[str, bytes] = {}
 
 
 def _state_path(ctx: PluginContext) -> Path:
@@ -406,21 +468,207 @@ def _secret_path(ctx: PluginContext) -> Path:
     return ctx.data_dir / "media.secret"
 
 
-def _media_alive(port: int) -> bool:
-    if not port:
-        return False
+def _media_secret(ctx: PluginContext) -> bytes:
+    key = str(ctx.data_dir)
+    secret = _SECRET_CACHE.get(key)
+    if secret:
+        return secret
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2.0) as response:
-            return response.status == 200
+        secret = _secret_path(ctx).read_bytes().strip()
+    except OSError:
+        secret = b""
+    if secret:
+        _SECRET_CACHE[key] = secret
+    return secret
+
+
+def _sign(secret: bytes, raw: str) -> str:
+    digest = hmac.new(secret, raw.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    packed = base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+    return f"{packed}.{digest}"
+
+
+def _http_get(url: str, timeout: float = 2.0) -> tuple[bool, dict[str, Any]]:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            raw = response.read(4096)
+            status = int(getattr(response, "status", 0) or 0)
     except Exception:  # noqa: BLE001
+        return False, {}
+    if status != 200:
+        return False, {}
+    try:
+        payload = json.loads(raw.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        payload = {}
+    return True, payload if isinstance(payload, dict) else {}
+
+
+def _media_health(port: int) -> dict[str, Any]:
+    if not port:
+        return {}
+    ok, payload = _http_get(f"http://127.0.0.1:{port}/health", timeout=2.0)
+    return payload if ok else {}
+
+
+def _media_alive(port: int) -> bool:
+    return bool(_media_health(port))
+
+
+def _media_python(python: str) -> str:
+    """优先用 pythonw.exe：GUI 子系统进程不会有控制台，黑框无从谈起。"""
+    if os.name != "nt":
+        return python
+    try:
+        candidate = Path(python).with_name("pythonw.exe")
+        if candidate.is_file():
+            return str(candidate)
+    except OSError:
+        pass
+    return python
+
+
+def _media_log_tail(ctx: PluginContext, limit: int = 300) -> str:
+    try:
+        text = (ctx.data_dir / "media.log").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return text.strip()[-limit:]
+
+
+def _spawn_media(ctx: PluginContext, script: Path, port_file: Path) -> subprocess.Popen:
+    python = _media_python(str(getattr(ctx, "python_executable", "") or sys.executable))
+    kwargs = _no_window_kwargs()
+    if kwargs:
+        kwargs["creationflags"] |= getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    log_path = ctx.data_dir / "media.log"
+    try:
+        ctx.data_dir.mkdir(parents=True, exist_ok=True)
+        if log_path.is_file() and log_path.stat().st_size > 128 * 1024:
+            log_path.unlink()
+    except OSError:
+        pass
+    try:
+        with log_path.open("ab", buffering=0) as errlog:
+            return subprocess.Popen(
+                [
+                    python,
+                    "-B",
+                    str(script),
+                    "--port-file",
+                    str(port_file),
+                    "--secret-file",
+                    str(_secret_path(ctx)),
+                    "--idle-timeout",
+                    str(MEDIA_IDLE_SECONDS),
+                ],
+                cwd=str(ctx.data_dir),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=errlog,
+                close_fds=True,
+                **kwargs,
+            )
+    except OSError as exc:
+        raise RuntimeError(f"启动本地播放服务失败：{exc}") from exc
+
+
+def _terminate_process(pid: int) -> bool:
+    """结束指定进程。
+
+    只申请 PROCESS_TERMINATE | SYNCHRONIZE，比 os.kill 的 PROCESS_ALL_ACCESS
+    更容易通过权限检查（受限令牌 / 沙箱下也能用）。
+    """
+    if pid <= 0 or pid == os.getpid():
         return False
+    if os.name != "nt":
+        try:
+            os.kill(pid, signal.SIGTERM)
+            return True
+        except OSError:
+            return False
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.TerminateProcess.restype = ctypes.c_int
+        kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = kernel32.OpenProcess(0x0001 | 0x00100000, False, int(pid))
+        if not handle:
+            return False
+        try:
+            if not kernel32.TerminateProcess(handle, 1):
+                return False
+            kernel32.WaitForSingleObject(handle, 3000)
+            return True
+        finally:
+            kernel32.CloseHandle(handle)
+    except (OSError, AttributeError):
+        return False
+
+
+def _retire_media(ctx: PluginContext, port: int, pid: int) -> None:
+    """让旧版本残留的媒体服务退出，避免 python 进程越攒越多。
+
+    先用签名令牌请求正常关闭；旧版本没有 /shutdown 路由时，只在健康检查确认
+    「这个端口确实还是这个 pid」之后才结束进程，不会误杀别的程序。
+    """
+    secret = _media_secret(ctx)
+    asked = False
+    if secret:
+        token = _sign(secret, f"shutdown|{int(time.time()) + 60}")
+        asked, _ = _http_get(f"http://127.0.0.1:{port}/shutdown?t={urllib.parse.quote(token)}", timeout=1.5)
+    if asked:
+        for _ in range(30):
+            if not _media_alive(port):
+                return
+            time.sleep(0.1)
+    info = _media_health(port)
+    if not info or int(info.get("pid") or 0) != pid:
+        return
+    if not _terminate_process(pid):
+        return
+    for _ in range(20):
+        if not _media_alive(port):
+            return
+        time.sleep(0.1)
+
+
+def _stop_media(ctx: PluginContext) -> None:
+    """插件被禁用 / 卸载前主动关掉媒体服务。"""
+    state = _read_json(_state_path(ctx), {})
+    if isinstance(state, dict):
+        port = int(state.get("port") or 0)
+        pid = int(state.get("pid") or 0)
+        if port and _media_alive(port):
+            _retire_media(ctx, port, pid)
+    try:
+        _state_path(ctx).unlink()
+    except OSError:
+        pass
+    _PORT_CACHE.pop(str(ctx.data_dir), None)
 
 
 def _ensure_media(ctx: PluginContext) -> int:
+    key = str(ctx.data_dir)
+    cached = _PORT_CACHE.get(key)
+    if cached and _media_alive(cached):
+        return cached
     state = _read_json(_state_path(ctx), {})
-    port = int((state or {}).get("port") or 0)
-    if port and _media_alive(port):
-        return port
+    port = int((state or {}).get("port") or 0) if isinstance(state, dict) else 0
+    pid = int((state or {}).get("pid") or 0) if isinstance(state, dict) else 0
+    if port and pid:
+        info = _media_health(port)
+        if info and int(info.get("pid") or 0) == pid:
+            # 2.0.1 之前的服务没有生命周期守卫（没有 version 字段），关掉软件后
+            # 会一直挂着，所以顺手换成带守卫的新服务。
+            if int(info.get("version") or 0) >= MEDIA_VERSION:
+                _PORT_CACHE[key] = port
+                return port
+            _retire_media(ctx, port, pid)
     script = ctx.plugin_dir / "media_server.py"
     if not script.is_file():
         raise RuntimeError("插件缺少 media_server.py，请重新安装")
@@ -429,49 +677,23 @@ def _ensure_media(ctx: PluginContext) -> int:
         port_file.unlink()
     except OSError:
         pass
-    python = getattr(ctx, "python_executable", None) or sys.executable
-    try:
-        subprocess.Popen(
-            [
-                str(python),
-                "-B",
-                str(script),
-                "--port-file",
-                str(port_file),
-                "--secret-file",
-                str(_secret_path(ctx)),
-            ],
-            cwd=str(ctx.data_dir),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-            close_fds=True,
-        )
-    except OSError as exc:
-        raise RuntimeError(f"启动本地播放服务失败：{exc}") from exc
-    for _ in range(50):
+    _spawn_media(ctx, script, port_file)
+    for _ in range(60):
         time.sleep(0.2)
         state = _read_json(port_file, {})
-        port = int((state or {}).get("port") or 0)
+        port = int((state or {}).get("port") or 0) if isinstance(state, dict) else 0
         if port and _media_alive(port):
+            _PORT_CACHE[key] = port
             return port
-    raise RuntimeError("本地播放服务启动超时")
+    detail = _media_log_tail(ctx)
+    raise RuntimeError("本地播放服务启动超时" + (f"：{detail}" if detail else ""))
 
 
 def _media_url(ctx: PluginContext, path: Path) -> str:
     port = _ensure_media(ctx)
-    try:
-        secret = _secret_path(ctx).read_bytes().strip()
-    except OSError:
-        secret = b""
-    if not secret:
-        secret = b""
+    secret = _media_secret(ctx)
     expires = int(time.time()) + MEDIA_TTL
-    raw = f"{path}|{expires}".encode("utf-8")
-    digest = hmac.new(secret, raw, hashlib.sha256).hexdigest()[:32]
-    packed = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    return f"http://127.0.0.1:{port}/media?t={packed}.{digest}"
+    return f"http://127.0.0.1:{port}/media?t={_sign(secret, f'{path}|{expires}')}"
 
 
 # ------------------------------------------------------------------ 数据
@@ -841,6 +1063,15 @@ def on_enable(ctx: PluginContext) -> None:
     ctx.save_config()
 
 
+@plugin.on_disable
+def on_disable(ctx: PluginContext) -> None:
+    """禁用插件时立刻关掉媒体服务，不把 python 进程留在后台。"""
+    try:
+        _stop_media(ctx)
+    except Exception:  # noqa: BLE001 - 关闭失败不应阻断插件禁用
+        pass
+
+
 # ===================================================== 2.0：转码播放 / 标签 / 导出
 
 
@@ -1065,3 +1296,16 @@ def export(ctx: PluginContext, values: dict[str, Any]) -> dict[str, Any]:
         "failed": len(results) - ok_count,
         "results": results,
     }
+
+
+@plugin.action("shutdown")
+def shutdown(ctx: PluginContext, values: dict[str, Any]) -> dict[str, Any]:
+    """页面关闭 / 用户主动结束时，停掉本地媒体服务。"""
+    state = _read_json(_state_path(ctx), {})
+    pid = int((state or {}).get("pid") or 0) if isinstance(state, dict) else 0
+    try:
+        _stop_media(ctx)
+        stopped = True
+    except Exception:  # noqa: BLE001
+        stopped = False
+    return {"ok": True, "stopped": stopped, "pid": pid}

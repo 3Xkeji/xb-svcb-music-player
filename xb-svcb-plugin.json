@@ -1,7 +1,7 @@
 {
   "id": "com.xbsvcb.music-player",
   "name": "音乐播放器",
-  "version": "2.0.0",
+  "version": "2.0.2",
   "description": "播放本机音乐：全格式兼容（自动转码）、断点续播、倍速循环，可读取/修改歌曲信息与封面，并导出为 mp3/flac/wav/m4a/ogg。创作者：3X科技 · DeepSeek（AI 协作）。",
   "author": "3X科技 · DeepSeek（AI 协作）",
   "runtime": "hybrid",
@@ -92,6 +92,12 @@
       "label": "导出歌曲",
       "type": "python",
       "handler": "export"
+    },
+    {
+      "id": "shutdown",
+      "label": "结束后台服务",
+      "type": "python",
+      "handler": "shutdown"
     }
   ],
   "workflow": {}

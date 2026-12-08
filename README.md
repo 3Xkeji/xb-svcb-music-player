@@ -32,13 +32,29 @@
 - 音频支持 `Range`，所以能拖动进度条；图片整块输出；
 - 只放行签过名 + 白名单扩展名的文件，不会变成任意文件服务器。
 
+### 进程生命周期
+
+宿主每个动作都会新起一个一次性的 Python Worker，所以媒体服务必须自己管好生命周期：
+
+| 场景 | 行为 |
+| --- | --- |
+| 宿主 XB-SVCB 退出（含强制结束） | 媒体服务在 1 秒内自动退出，并删除 `media.json` |
+| 识别不到宿主进程 | 退化为空闲超时（10 分钟无请求且无进行中的播放连接）后退出 |
+| 在插件中心禁用插件 | 收到带签名令牌的 `/shutdown` 后立即退出 |
+| 升级前残留的旧版服务 | 下一次动作时自动替换成带守卫的新服务，不留在后台 |
+
+媒体服务用 **pythonw + `CREATE_NO_WINDOW`** 启动。注意不能用 `DETACHED_PROCESS`：
+venv 的 `python.exe` 只是个启动器，它启动真正的解释器时用默认标志，父进程「没有控制台」
+会让 Windows 给解释器新开一个可见的控制台窗口 —— 也就是用户看到的 python 黑框。
+Worker 自身和 `ffmpeg` / `ffprobe` 子进程同样会隐藏控制台窗口。
+
 ## 文件
 
 ```text
 xb-svcb-music-player/
 ├─ xb-svcb-plugin.json        清单（runtime = hybrid）
 ├─ plugin.py                  后端动作：labels / browse / scan / song / progress / cover_get / cover_set / playlist
-├─ media_server.py            本地媒体服务（签名链接 + Range）
+├─ media_server.py            本地媒体服务（签名链接 + Range + 生命周期守卫）
 ├─ dist/frontend/index.html   播放器页面（原生 HTML/CSS/JS，无构建）
 └─ README.md
 ```
@@ -62,6 +78,7 @@ xb-svcb-music-player/
 
 - 数据目录：`plugin-data/com.xbsvcb.music-player/`
   - `playlist.json` 播放列表、`progress.json` 播放进度、`covers/` 封面缓存、`tmp/` 临时文件
+  - `media.json` 媒体服务的端口/进程信息（服务退出时会自动删除）、`media.log` 启动日志（超过 128 KB 自动重建）
 - 独立环境（1.0 起）：`plugin-environments/com.xbsvcb.music-player/`
 - 卸载会删除插件代码、`plugin-data/...` 与 `plugin-environments/...`，不自动备份；
 - **换封面会改动歌曲文件本身**（默认模式），原文件备份在同一目录的 `.bak` 里，请自行确认。
@@ -79,6 +96,18 @@ xb-svcb-music-player/
 XB-SVCB 0.1.x 与 1.0：清单在两代解析器上都校验通过（hybrid + `frontend.entry` + `python.entry`）。
 
 ## 更新记录
+
+**2.0.2
+
+- 新增 shutdown 动作：关闭插件页或禁用插件时结束本地媒体服务；
+- 媒体服务空闲 10 分钟自动退出，不会再留下 python 进程。
+
+**2.0.1（残留进程 + python 黑框修复）**
+
+- **修复关掉软件后残留 python.exe**：媒体服务现在盯着宿主主进程，宿主退出后 1 秒内自动结束并删除 `media.json`；识别不到宿主时按空闲超时兜底；禁用插件时也会立即关闭服务；
+- **修复运行时 python 黑框**：旧的 `DETACHED_PROCESS` 启动方式会让 venv 启动器给真正的解释器新开一个可见控制台，改为 `pythonw + CREATE_NO_WINDOW`，Worker 与 `ffmpeg` / `ffprobe` 也统一隐藏控制台窗口；
+- 升级后第一次使用会自动替换 2.0.0 残留的旧媒体服务（旧进程没有生命周期守卫）；
+- 媒体服务的启动失败原因写入 `media.log`，启动超时提示会带上日志尾部。
 
 **2.0.0（多格式 + 歌曲信息 + 导出）**
 
